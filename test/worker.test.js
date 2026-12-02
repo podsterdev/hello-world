@@ -84,13 +84,15 @@ test("empty ?lang falls back to default", async () => {
   assert.equal(lang, "en");
 });
 
-test("language links are present for all five languages", async () => {
+test("language links are present for all six languages", async () => {
   const { html } = await pageLang("/?lang=en");
   assert.match(html, /href="\/\?lang=en"/);
   assert.match(html, /href="\/\?lang=ja"/);
   assert.match(html, /href="\/\?lang=zh"/);
   assert.match(html, /href="\/\?lang=vi"/);
   assert.match(html, /href="\/\?lang=km"/);
+  assert.match(html, /href="\/\?lang=es"/);
+  assert.match(html, /<a href="\/\?lang=es" hreflang="es">Español<\/a>/);
   assert.match(html, /<a href="\/\?lang=en" hreflang="en" aria-current="true">/);
   assert.match(html, /<a href="\/\?lang=vi" hreflang="vi">Tiếng Việt<\/a>/);
   assert.match(html, /<a href="\/\?lang=km" hreflang="km">ភាសាខ្មែរ<\/a>/);
@@ -151,6 +153,55 @@ test("aria-current moves to the selected non-English language link", async () =>
   assert.doesNotMatch(html, /<a href="\/\?lang=en" hreflang="en" aria-current/);
   assert.doesNotMatch(html, /<a href="\/\?lang=ja" hreflang="ja" aria-current/);
   assert.doesNotMatch(html, /<a href="\/\?lang=vi" hreflang="vi" aria-current/);
+});
+
+test("?lang=es renders the Spanish greeting", async () => {
+  const { res, html, lang } = await pageLang("/?lang=es");
+  assert.equal(res.status, 200);
+  assert.equal(lang, "es");
+  assert.equal(res.headers.get("Content-Language"), "es");
+  assert.match(html, /<h1>¡Hola, mundo!<\/h1>/);
+  assert.match(html, /<title>Hola, mundo<\/title>/);
+  assert.match(html, /<a href="\/\?lang=es" hreflang="es" aria-current="true">Español<\/a>/);
+  assert.doesNotMatch(html, /<a href="\/\?lang=en" hreflang="en" aria-current/);
+});
+
+test("?lang=es overrides Accept-Language preferences", async () => {
+  const { res, lang } = await pageLang("/?lang=es", { "Accept-Language": "ja;q=1, en;q=0.9" });
+  assert.equal(lang, "es");
+  assert.equal(res.headers.get("Content-Language"), "es");
+});
+
+test("Accept-Language es and es-MX select Spanish", async () => {
+  const { res, html, lang } = await pageLang("/", { "Accept-Language": "es" });
+  assert.equal(lang, "es");
+  assert.equal(res.headers.get("Content-Language"), "es");
+  assert.match(html, /<h1>¡Hola, mundo!<\/h1>/);
+  assert.equal((await pageLang("/", { "Accept-Language": "es-MX" })).lang, "es");
+  assert.equal((await pageLang("/", { "Accept-Language": "ES-mx" })).lang, "es");
+});
+
+test("weighted Accept-Language selects Spanish by q, regardless of header order", async () => {
+  assert.equal((await pageLang("/", { "Accept-Language": "ja;q=0.2, es-MX;q=0.9" })).lang, "es");
+  assert.equal((await pageLang("/", { "Accept-Language": "en;q=0.3, es;q=0.8, zh;q=0.5" })).lang, "es");
+  assert.equal((await pageLang("/", { "Accept-Language": "es;q=0.4, en;q=0.9" })).lang, "en");
+});
+
+test("es;q=0 excludes Spanish and falls back to English", async () => {
+  assert.equal((await pageLang("/", { "Accept-Language": "es;q=0" })).lang, "en");
+  assert.equal((await pageLang("/", { "Accept-Language": "es-MX;q=0, ja;q=0.5" })).lang, "ja");
+});
+
+test("wildcard can select Spanish once every other supported language is listed", async () => {
+  const { lang } = await pageLang("/", {
+    "Accept-Language": "en;q=0, ja;q=0, zh;q=0, vi;q=0, km;q=0, *;q=0.9",
+  });
+  assert.equal(lang, "es");
+});
+
+test("wildcard does not re-admit an explicitly excluded Spanish", async () => {
+  const { lang } = await pageLang("/", { "Accept-Language": "en;q=0, ja;q=0, zh;q=0, vi;q=0, es;q=0, *" });
+  assert.equal(lang, "km");
 });
 
 test("?lang=vi renders the Vietnamese greeting", async () => {
@@ -286,7 +337,7 @@ test("wildcard still picks an unlisted language above a lower-ranked listed one"
 
 test("no supported language acceptable falls back to English (all listed, all excluded)", async () => {
   const { lang } = await pageLang("/", {
-    "Accept-Language": "en;q=0, ja;q=0, zh;q=0, vi;q=0, km;q=0, *;q=0.9",
+    "Accept-Language": "en;q=0, ja;q=0, zh;q=0, vi;q=0, km;q=0, es;q=0, *;q=0.9",
   });
   assert.equal(lang, "en");
 });
