@@ -1,6 +1,6 @@
 // Hello World web app for Cloudflare Workers.
-// Supports English, Japanese, Chinese, Vietnamese, Khmer, and Spanish.
-// Language selection: ?lang=en|ja|zh|vi|km|es, else Accept-Language header, else English.
+// Supports English, Japanese, Chinese, Vietnamese, Khmer, Spanish, and French.
+// Language selection: ?lang=en|ja|zh|vi|km|es|fr, else Accept-Language header, else English.
 
 const GREETINGS = {
   en: { lang: "en", label: "English", title: "Hello World", message: "Hello, World!" },
@@ -10,6 +10,7 @@ const GREETINGS = {
   // Khmer copy is PROPOSED and pending review by Patrick before release.
   km: { lang: "km", label: "ភាសាខ្មែរ", title: "សួស្តី ពិភពលោក", message: "សួស្តី ពិភពលោក!" },
   es: { lang: "es", label: "Español", title: "Hola, mundo", message: "¡Hola, mundo!" },
+  fr: { lang: "fr", label: "Français", title: "Bonjour, le monde", message: "Bonjour, le monde !" },
 };
 
 const DEFAULT_LANG = "en";
@@ -60,7 +61,7 @@ function parseAcceptLanguage(header) {
 }
 
 // Languages a wildcard ("*") may select: supported languages the client did not
-// list at all, English first, then table order (ja, zh, vi, km, es). Returns null when every
+// list at all, English first, then table order (ja, zh, vi, km, es, fr). Returns null when every
 // supported language was listed, so the wildcard has nothing left to match.
 const WILDCARD_ORDER = [DEFAULT_LANG, ...Object.keys(GREETINGS).filter((c) => c !== DEFAULT_LANG)];
 function wildcardLanguage(mentioned) {
