@@ -1,6 +1,6 @@
 # hello-world
 
-A Hello World web app deployable to Cloudflare Workers. It supports English, Japanese, Chinese, Vietnamese, Khmer, Spanish, and French.
+A Hello World web app deployable to Cloudflare Workers. It supports English, Japanese, Chinese, Vietnamese, Khmer, Spanish, French, and German.
 
 ## Languages
 
@@ -11,10 +11,11 @@ A Hello World web app deployable to Cloudflare Workers. It supports English, Jap
 - `/?lang=km` — ភាសាខ្មែរ: "សួស្តី ពិភពលោក!" (proposed copy, pending review by Patrick)
 - `/?lang=es` — Español: "¡Hola, mundo!"
 - `/?lang=fr` — Français: "Bonjour, le monde !"
+- `/?lang=de` — Deutsch: "Hallo, Welt!"
 
 The language picker on the page links to these URLs. An explicit `lang` parameter always wins over the browser's `Accept-Language` header, so `/?lang=vi` renders Vietnamese even for a browser that prefers Japanese, and `/?lang=km` renders Khmer the same way. Responses for every language set `<html lang>` and the `Content-Language` header to the chosen code.
 
-If no valid `lang` parameter is given, the language is chosen from the `Accept-Language` header. Header entries are ranked by their `q` weight (highest first, ties in header order), `q=0` entries are never chosen, and only the primary subtag is matched (`ja-JP` → Japanese, `zh-Hant` → Chinese, `vi-VN` → Vietnamese, `km-KH` → Khmer, `es-MX` → Spanish, `fr-CA` → French). For example, `ja;q=0.2, vi;q=0.9` returns Vietnamese.
+If no valid `lang` parameter is given, the language is chosen from the `Accept-Language` header. Header entries are ranked by their `q` weight (highest first, ties in header order), `q=0` entries are never chosen, and only the primary subtag is matched (`ja-JP` → Japanese, `zh-Hant` → Chinese, `vi-VN` → Vietnamese, `km-KH` → Khmer, `es-MX` → Spanish, `fr-CA` → French, `de-DE` → German). For example, `ja;q=0.2, vi;q=0.9` returns Vietnamese.
 
 ### Manually checking Spanish and the English fallback
 
@@ -36,10 +37,10 @@ curl -s -H "Accept-Language: es-MX" "http://localhost:8787/" | grep -o '<h1>[^<]
 # <h1>¡Hola, mundo!</h1>
 ```
 
-English fallback, when no supported language is acceptable. Here `ko-KR` and `de` are unsupported:
+English fallback, when no supported language is acceptable. Here `ko-KR` and `ar` are unsupported:
 
 ```sh
-curl -s -H "Accept-Language: ko-KR, de;q=0.8" "http://localhost:8787/" | grep -o '<h1>[^<]*</h1>'
+curl -s -H "Accept-Language: ko-KR, ar;q=0.8" "http://localhost:8787/" | grep -o '<h1>[^<]*</h1>'
 # <h1>Hello, World!</h1>
 curl -sI "http://localhost:8787/?lang=ko" | grep -i '^content-language'
 # content-language: en
@@ -63,13 +64,22 @@ curl -s "http://localhost:8787/" | grep -o '<h1>[^<]*</h1>'
 
 The expected results come from the Worker's `fetch()` handler, run directly in Node.js 22.23.5. The same cases are covered by `npm test`.
 
+German, chosen with `lang` or from a regional browser preference such as `de-DE`:
+
+```sh
+curl -s "http://localhost:8787/?lang=de" | grep -o '<h1>[^<]*</h1>'
+# <h1>Hallo, Welt!</h1>
+curl -s -H "Accept-Language: de-DE" "http://localhost:8787/" | grep -o '<h1>[^<]*</h1>'
+# <h1>Hallo, Welt!</h1>
+```
+
 ### Choosing Khmer
 
 - Link or type `/?lang=km` to force Khmer for a page, whatever the browser prefers.
 - Or set the browser language to Khmer (`km` or `km-KH`) and visit `/` with no `lang` parameter.
 - Khmer is also picked from a weighted header such as `km;q=0.9, en;q=0.5`. Exclude it with `km;q=0`.
 
-Wildcard (`*`) matches only languages the header does not list at all, with English preferred, then Japanese, Chinese, Vietnamese, Khmer, Spanish, and French. A language listed with `q=0` is excluded from the wildcard too, so `en;q=0, *;q=0.9, ja;q=0.5` returns Chinese. `*;q=0` selects nothing.
+Wildcard (`*`) matches only languages the header does not list at all, with English preferred, then Japanese, Chinese, Vietnamese, Khmer, Spanish, French, and German. A language listed with `q=0` is excluded from the wildcard too, so `en;q=0, *;q=0.9, ja;q=0.5` returns Chinese. `*;q=0` selects nothing.
 
 Fallback: if no supported language is acceptable (the header is missing, lists only unsupported languages, excludes every supported language, or the wildcard has no unlisted language left), the response is English.
 

@@ -93,6 +93,7 @@ test("language links are present for all seven languages", async () => {
   assert.match(html, /href="\/\?lang=km"/);
   assert.match(html, /href="\/\?lang=es"/);
   assert.match(html, /href="\/\?lang=fr"/);
+  assert.match(html, /href="\/\?lang=de"/);
   assert.match(html, /<a href="\/\?lang=es" hreflang="es">Español<\/a>/);
   assert.match(html, /<a href="\/\?lang=fr" hreflang="fr">Français<\/a>/);
   assert.match(html, /<a href="\/\?lang=en" hreflang="en" aria-current="true">/);
@@ -339,14 +340,80 @@ test("wildcard still picks an unlisted language above a lower-ranked listed one"
 
 test("no supported language acceptable falls back to English (all listed, all excluded)", async () => {
   const { lang } = await pageLang("/", {
-    "Accept-Language": "en;q=0, ja;q=0, zh;q=0, vi;q=0, km;q=0, es;q=0, fr;q=0, *;q=0.9",
+    "Accept-Language": "en;q=0, ja;q=0, zh;q=0, vi;q=0, km;q=0, es;q=0, fr;q=0, de;q=0, *;q=0.9",
   });
   assert.equal(lang, "en");
 });
 
 test("unsupported languages fall back to English", async () => {
-  const { lang } = await pageLang("/", { "Accept-Language": "ko-KR, de;q=0.8" });
+  const { lang } = await pageLang("/", { "Accept-Language": "ko-KR, ar;q=0.8" });
   assert.equal(lang, "en");
+});
+
+// ---- German ----------------------------------------------------------------
+
+test("?lang=de renders the German greeting", async () => {
+  const { res, html, lang } = await pageLang("/?lang=de");
+  assert.equal(res.status, 200);
+  assert.equal(lang, "de");
+  assert.equal(res.headers.get("Content-Language"), "de");
+  assert.match(html, /<h1>Hallo, Welt!<\/h1>/);
+  assert.match(html, /<title>Hallo, Welt<\/title>/);
+  assert.match(html, /<a href="\/\?lang=de" hreflang="de" aria-current="true">Deutsch<\/a>/);
+  assert.doesNotMatch(html, /<a href="\/\?lang=en" hreflang="en" aria-current/);
+});
+
+test("German picker link is present on every page", async () => {
+  const { html } = await pageLang("/?lang=en");
+  assert.match(html, /<a href="\/\?lang=de" hreflang="de">Deutsch<\/a>/);
+});
+
+test("?lang=de overrides Accept-Language preferences", async () => {
+  const { res, lang } = await pageLang("/?lang=de", { "Accept-Language": "ja;q=1, en;q=0.9" });
+  assert.equal(lang, "de");
+  assert.equal(res.headers.get("Content-Language"), "de");
+});
+
+test("Accept-Language de and de-DE select German", async () => {
+  const { res, html, lang } = await pageLang("/", { "Accept-Language": "de-DE" });
+  assert.equal(lang, "de");
+  assert.equal(res.headers.get("Content-Language"), "de");
+  assert.match(html, /<h1>Hallo, Welt!<\/h1>/);
+  assert.equal((await pageLang("/", { "Accept-Language": "de" })).lang, "de");
+  assert.equal((await pageLang("/", { "Accept-Language": "DE-at" })).lang, "de");
+});
+
+test("weighted Accept-Language selects German by q, regardless of header order", async () => {
+  assert.equal((await pageLang("/", { "Accept-Language": "ja;q=0.2, de-DE;q=0.9" })).lang, "de");
+  assert.equal((await pageLang("/", { "Accept-Language": "en;q=0.3, de;q=0.8, zh;q=0.5" })).lang, "de");
+  assert.equal((await pageLang("/", { "Accept-Language": "de;q=0.4, en;q=0.9" })).lang, "en");
+});
+
+test("de;q=0 excludes German and falls back to English", async () => {
+  assert.equal((await pageLang("/", { "Accept-Language": "de;q=0" })).lang, "en");
+  assert.equal((await pageLang("/", { "Accept-Language": "de-DE;q=0, ja;q=0.5" })).lang, "ja");
+});
+
+test("wildcard can select German once every other supported language is listed", async () => {
+  const { lang } = await pageLang("/", {
+    "Accept-Language": "en;q=0, ja;q=0, zh;q=0, vi;q=0, km;q=0, es;q=0, fr;q=0, *;q=0.9",
+  });
+  assert.equal(lang, "de");
+});
+
+test("wildcard does not re-admit an explicitly excluded German", async () => {
+  const { lang } = await pageLang("/", {
+    "Accept-Language": "en;q=0, ja;q=0, zh;q=0, vi;q=0, km;q=0, es;q=0, fr;q=0, de;q=0, *",
+  });
+  assert.equal(lang, "en");
+});
+
+test("HEAD /?lang=de returns German headers with no body", async () => {
+  const res = await call("/?lang=de", { method: "HEAD" });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("Content-Language"), "de");
+  assert.equal(res.headers.get("Content-Type"), "text/html; charset=utf-8");
+  assert.equal(res.body, null);
 });
 
 // ---- French ----------------------------------------------------------------
@@ -398,7 +465,7 @@ test("wildcard can select French once every other supported language is listed",
 
 test("wildcard does not re-admit an explicitly excluded French", async () => {
   const { lang } = await pageLang("/", {
-    "Accept-Language": "en;q=0, ja;q=0, zh;q=0, vi;q=0, km;q=0, es;q=0, fr;q=0, *",
+    "Accept-Language": "en;q=0, ja;q=0, zh;q=0, vi;q=0, km;q=0, es;q=0, fr;q=0, de;q=0, *",
   });
   assert.equal(lang, "en");
 });
