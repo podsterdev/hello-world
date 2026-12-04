@@ -15,6 +15,44 @@ The language picker on the page links to these URLs. An explicit `lang` paramete
 
 If no valid `lang` parameter is given, the language is chosen from the `Accept-Language` header. Header entries are ranked by their `q` weight (highest first, ties in header order), `q=0` entries are never chosen, and only the primary subtag is matched (`ja-JP` → Japanese, `zh-Hant` → Chinese, `vi-VN` → Vietnamese, `km-KH` → Khmer, `es-MX` → Spanish). For example, `ja;q=0.2, vi;q=0.9` returns Vietnamese.
 
+### Manually checking Spanish and the English fallback
+
+With `npm run dev` running (http://localhost:8787), these commands check the Spanish greeting and the English fallback. Each prints the greeting in the page's `<h1>`, or the `Content-Language` header.
+
+Spanish, chosen with `lang`:
+
+```sh
+curl -s "http://localhost:8787/?lang=es" | grep -o '<h1>[^<]*</h1>'
+# <h1>¡Hola, mundo!</h1>
+curl -sI "http://localhost:8787/?lang=es" | grep -i '^content-language'
+# content-language: es
+```
+
+Spanish, chosen from `Accept-Language` (`es-MX` matches on the primary subtag `es`):
+
+```sh
+curl -s -H "Accept-Language: es-MX" "http://localhost:8787/" | grep -o '<h1>[^<]*</h1>'
+# <h1>¡Hola, mundo!</h1>
+```
+
+English fallback, when no supported language is acceptable. Here `fr-FR` and `de` are unsupported:
+
+```sh
+curl -s -H "Accept-Language: fr-FR, de;q=0.8" "http://localhost:8787/" | grep -o '<h1>[^<]*</h1>'
+# <h1>Hello, World!</h1>
+curl -sI "http://localhost:8787/?lang=fr" | grep -i '^content-language'
+# content-language: en
+```
+
+An unknown `lang` value is ignored, so the fallback applies. With no `lang` and no `Accept-Language` header, the page is English as well:
+
+```sh
+curl -s "http://localhost:8787/" | grep -o '<h1>[^<]*</h1>'
+# <h1>Hello, World!</h1>
+```
+
+The expected results come from the Worker's `fetch()` handler, run directly in Node.js 22.23.5. The same cases are covered by `npm test`.
+
 ### Choosing Khmer
 
 - Link or type `/?lang=km` to force Khmer for a page, whatever the browser prefers.
