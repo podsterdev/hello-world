@@ -99,6 +99,53 @@ npm run dev     # wrangler dev, local at http://localhost:8787 (Node.js 22.12.0+
 npm test        # unit tests (Node.js 18+)
 ```
 
+## Translations catalog (D1)
+
+ADR-0002 (amended by ADR-0003) moves the catalog into a D1 table, `translations`, defined by `migrations/0001_create_translations.sql` and seeded by `migrations/0002_seed_translations.sql`.
+
+- Eight rows, all `approved`, in the existing order: en (position 0), ja, zh, vi, km, es, fr, de. Khmer is approved under ADR-0003.
+- New rows default to `proposed` and are never served. Only `status = 'approved'` rows are read, ordered by `position`.
+- English is the fallback (PDR-0001): en must be approved at position 0, and the `translations_keep_en` trigger blocks deleting it.
+- `translations_touch_updated_at` refreshes `updated_at` on edits. Seeding uses `ON CONFLICT DO NOTHING`, so re-running it does not overwrite edits.
+- Stored keys are lowercase, hyphenated, 2 to 35 characters (table CHECK).
+
+### Runtime behavior
+
+- One catalog read per refresh, not per route or request. Concurrent requests share one in-flight read.
+- The catalog is cached per isolate for 60 seconds. The read has a 200 ms timeout.
+- A failed or empty read, or a row that fails validation, keeps the last-known-good catalog. The next attempt happens after the 60-second TTL.
+- With no last-known-good catalog (a cold failure), the page is the bundled English greeting with `Cache-Control: no-store`. It is a 200, never a 5xx.
+- With no `DB` binding at all, the Worker serves the full bundled catalog. That is the code-first rollback path.
+- Explicit `?lang`, `Accept-Language` matching (exact and primary subtag), `q` ranking, the wildcard, the English fallback, GET/HEAD, and the response headers are unchanged. The page's text is HTML-escaped on output; the bundled strings are unaffected.
+- Caching: normal responses keep `Cache-Control: public, max-age=300`. A catalog edit can therefore take up to 60 seconds to reach the isolate and up to 300 more seconds to reach shared caches.
+
+### Verifying locally
+
+```sh
+npm ci
+WRANGLER_SEND_METRICS=false npx wrangler d1 migrations apply DB --local
+npm test   # worker, catalog (SQLite-backed fake D1), and schema tests
+```
+
+`npm test` runs `test/catalog.test.js`, which applies the real migrations through `node:sqlite` (needs Node 22.13+; skipped otherwise). It checks eight approved rows and their order, seed parity against the bundled pages, repeatable seeding, English invariants, locale-key and position CHECKs, STRICT typing, the update trigger, and the cache, timeout, failure, and cold-start behavior.
+
+### Not verified here
+
+- `wrangler d1 migrations apply --local` could not run in the build container: workerd needs system CA certificates at a standard path, and the container has none. The migrations were applied with SQLite 3.54 instead, which accepts `STRICT` and both triggers. Re-run the wrangler command on a machine with CA certificates before merging.
+- Workers runtime behavior (D1 binding, the 200 ms timeout under workerd) is unverified. The unit tests use a fake binding.
+- Cece verified SQLite, not D1. The SQL is unchanged from the reviewed version.
+
+### Rollout
+
+1. Merge and deploy code only, with the bundled catalog as the reviewed fallback. Before deploy, an operator must provision the remote D1 database and set its `database_id` in `wrangler.toml` (the committed value is a placeholder). This PR does not provision or deploy anything.
+2. Apply migrations to the remote database as a separate operator step, then confirm eight approved rows.
+3. Watch `/?lang=ja` and `/health` after deploy. A cold D1 failure shows English with no-store, which is the expected degraded mode.
+
+### Rollback
+
+- Code-first: deploy the previous Worker, or remove the `[[d1_databases]]` binding. Without a `DB` binding the Worker serves the bundled catalog.
+- Schema rollback (drop `translations`) is a separate operator action, only needed if required, and only after the Worker no longer reads D1.
+
 ## Deploy to Cloudflare
 
 ```sh
