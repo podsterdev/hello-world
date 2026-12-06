@@ -1,3 +1,12 @@
 name = "hello-world"
 main = "site/worker/index.js"
 compatibility_date = "2026-01-01"
+
+# Translations catalog (ADR-0002, amended by ADR-0003). The database_id is a
+# placeholder: only local D1 (`wrangler d1 migrations apply --local`) is used
+# here. A real remote database must be provisioned by an operator before deploy.
+[[d1_databases]]
+binding = "DB"
+database_name = "hello-world-translations"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
