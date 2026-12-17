@@ -83,7 +83,7 @@ Wildcard (`*`) matches only languages the header does not list at all, with Engl
 
 Fallback: if no supported language is acceptable (the header is missing, lists only unsupported languages, excludes every supported language, or the wildcard has no unlisted language left), the response is English.
 
-Other routes: `/health` returns `ok`; any other path returns 404; methods other than GET and HEAD return 405. HEAD responses carry the same headers as GET but no body.
+Other routes: `/health` returns `ok`; `/demo` is the interactive picker (see below); any other path returns 404; methods other than GET and HEAD return 405. HEAD responses carry the same headers as GET but no body.
 
 ## Development
 
@@ -152,3 +152,9 @@ npm test   # worker, catalog (SQLite-backed fake D1), and schema tests
 npx wrangler login
 npm run deploy
 ```
+
+## Interactive demo (`/demo`)
+
+`/demo` is a browser page with a keyboard-usable language picker (native `<select>`) and an Auto option. It uses the same catalog and negotiation as `/`. Precedence: a valid `?lang` in the URL, then the manual choice saved in browser storage (`localStorage`, key `hello-world.demo-lang`), then Accept-Language. Choosing a language saves it and writes `?lang=` to the URL, which is the shareable link. Auto clears the saved choice, removes `lang` from the URL, and reloads so the server negotiates. If storage is unavailable, the picker still works through the URL.
+
+Run it locally with `npm run dev` and open http://localhost:8787/demo. Tests: `npm test` (includes `test/demo.test.js`). Manual keyboard and persistence steps: `docs/demo-manual-checklist.md`.

@@ -219,6 +219,113 @@ function renderPage(lang, entries) {
 </html>`;
 }
 
+// ---- /demo: interactive, shareable picker ---------------------------------
+// Same catalog and negotiation as "/". Client script precedence: valid URL lang,
+// then saved manual choice (localStorage), then the server's Accept-Language pick.
+const DEMO_STORAGE_KEY = "hello-world.demo-lang";
+
+// Serialise catalog data for an inline <script>, escaping characters that could
+// end the script element or be misread as markup.
+const jsonForScript = (value) =>
+  JSON.stringify(value).replace(/[<>&\u2028\u2029]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
+
+function renderDemo(lang, entries, explicit) {
+  const t = entries.find((e) => e.lang === lang);
+  const options = [
+    `<option value="auto"${explicit ? "" : " selected"}>Auto</option>`,
+    ...entries.map(
+      (g) =>
+        `<option value="${g.lang}" lang="${g.lang}"${explicit && g.lang === lang ? " selected" : ""}>${escapeHtml(g.label)}</option>`,
+    ),
+  ].join("");
+  const script = `
+(function () {
+  var data = ${jsonForScript({ entries })};
+  var KEY = ${jsonForScript(DEMO_STORAGE_KEY)};
+  var byLang = Object.create(null);
+  data.entries.forEach(function (e) { byLang[e.lang] = e; });
+  var has = function (code) { return Object.prototype.hasOwnProperty.call(byLang, code); };
+  var picker = document.getElementById("lang-picker");
+  var greeting = document.getElementById("greeting");
+  var share = document.getElementById("share-link");
+  var status = document.getElementById("status");
+
+  // Storage can be missing, disabled, or full; every use is guarded.
+  var store = null;
+  try {
+    store = window.localStorage;
+    store.setItem("__probe__", "1");
+    store.removeItem("__probe__");
+  } catch (err) { store = null; }
+  var loadSaved = function () {
+    try { var v = store && store.getItem(KEY); return v && has(v) ? v : null; } catch (err) { return null; }
+  };
+  var saveChoice = function (code) { try { if (store) store.setItem(KEY, code); } catch (err) {} };
+  var clearChoice = function () { try { if (store) store.removeItem(KEY); } catch (err) {} };
+
+  var show = function (code) {
+    var e = byLang[code];
+    greeting.textContent = e.message;
+    greeting.lang = e.lang;
+    document.title = e.title;
+    document.documentElement.lang = e.lang;
+    share.href = "/demo?lang=" + encodeURIComponent(code);
+    share.textContent = new URL(share.getAttribute("href"), location.href).href;
+  };
+
+  // Initial state: a valid URL lang wins, then the saved choice, then the server pick.
+  var urlParam = new URLSearchParams(location.search).get("lang");
+  var urlLang = urlParam && has(urlParam) ? urlParam : null;
+  var saved = loadSaved();
+  var current = urlLang || saved || document.documentElement.lang;
+  if (!has(current)) current = document.documentElement.lang;
+  show(current);
+  picker.value = urlLang || saved ? current : "auto";
+
+  picker.addEventListener("change", function () {
+    var code = picker.value;
+    if (code === "auto") {
+      // Clear the manual choice and drop lang from the URL; reloading lets the
+      // server negotiate from Accept-Language.
+      clearChoice();
+      location.replace("/demo");
+      return;
+    }
+    saveChoice(code);
+    history.replaceState(null, "", "/demo?lang=" + encodeURIComponent(code));
+    show(code);
+    status.textContent = byLang[code].label;
+  });
+})();`;
+  return `<!DOCTYPE html>
+<html lang="${t.lang}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${escapeHtml(t.title)}</title>
+  <style>
+    body { font-family: system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", "Noto Sans SC", "Noto Sans Khmer", "Khmer OS", sans-serif;
+           margin: 0; min-height: 100vh; display: flex; flex-direction: column;
+           align-items: center; justify-content: center; background: #f5f7fa; color: #1a1a1a; }
+    h1 { font-size: 3rem; margin: 0 0 1rem; }
+    select, a:focus-visible { outline: 3px solid #0b57d0; outline-offset: 2px; }
+    select { font-size: 1rem; padding: 0.4rem; }
+    a { color: #0b57d0; word-break: break-all; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1 id="greeting" lang="${t.lang}">${escapeHtml(t.message)}</h1>
+    <p><label for="lang-picker">Language</label>
+      <select id="lang-picker" name="lang">${options}</select></p>
+    <p>Share this language: <a id="share-link" href="/demo?lang=${escapeHtml(lang)}">/demo?lang=${escapeHtml(lang)}</a></p>
+    <p id="status" role="status" aria-live="polite"></p>
+  </main>
+  <script>${script}</script>
+</body>
+</html>`;
+}
+
 // Build a response. For HEAD requests the headers are kept but the body is
 // dropped, as HTTP requires.
 function respond(request, body, init) {
@@ -238,6 +345,19 @@ export default {
     if (url.pathname === "/health") {
       return respond(request, "ok", {
         headers: { "Content-Type": "text/plain; charset=utf-8" },
+      });
+    }
+    if (url.pathname === "/demo") {
+      const { entries, cacheable } = await loadCatalog(env);
+      const lang = pickLanguage(request, entries);
+      const explicit = url.searchParams.get("lang") === lang;
+      return respond(request, renderDemo(lang, entries, explicit), {
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Content-Language": lang,
+          Vary: "Accept-Language",
+          "Cache-Control": cacheable ? "public, max-age=300" : "no-store",
+        },
       });
     }
     if (url.pathname !== "/") {
